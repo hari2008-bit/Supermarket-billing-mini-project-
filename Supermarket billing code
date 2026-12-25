@@ -1,0 +1,254 @@
+#include <stdio.h>
+#include <stdlib.h>
+
+#define FILE_NAME "products.dat"
+#define BILL_FILE "bills.txt"
+#define NAME_LEN 30
+#define MAX_ITEMS 20
+
+typedef struct {
+    int   id;
+    char  name[NAME_LEN];
+    float price;
+    int   stock;
+} Product;
+
+typedef struct {
+    char  name[NAME_LEN];
+    int   qty;
+    float price, amount;
+} BillItem;
+
+float readNumber(const char *prompt);
+int   findProduct(FILE *fp, int id, Product *p);
+void  addProduct(void);
+void  displayProducts(void);
+void  searchProduct(void);
+void  updateProduct(void);
+void  generateBill(void);
+void  printBill(FILE *out, const BillItem items[], int n);
+
+float readNumber(const char *prompt)
+{
+    float x;
+    int ch, ok;
+
+    printf("%s", prompt);
+    ok = scanf("%f", &x);
+    if (ok == EOF)
+        exit(0);
+    while ((ch = getchar()) != '\n' && ch != EOF)
+        ;
+    return ok == 1 ? x : -1;
+}
+
+int findProduct(FILE *fp, int id, Product *p)
+{
+    rewind(fp);
+    while (fread(p, sizeof(Product), 1, fp) == 1)
+        if (p->id == id)
+            return 1;
+    return 0;
+}
+
+void addProduct(void)
+{
+    Product p, old;
+    FILE *fp = fopen(FILE_NAME, "a+b");
+
+    if (fp == NULL) {
+        printf("Error: cannot open file.\n");
+        return;
+    }
+    p.id = (int)readNumber("Enter product ID : ");
+    if (p.id <= 0 || findProduct(fp, p.id, &old)) {
+        printf("Error: ID is invalid or already exists.\n");
+        fclose(fp);
+        return;
+    }
+    printf("Enter name       : ");
+    if (scanf("%29s", p.name) != 1)
+        exit(0);
+    p.price = readNumber("Enter price      : ");
+    p.stock = (int)readNumber("Enter stock      : ");
+    if (p.price <= 0 || p.stock < 0) {
+        printf("Error: invalid price or stock.\n");
+    } else {
+        fseek(fp, 0, SEEK_END);
+        fwrite(&p, sizeof(Product), 1, fp);
+        printf("Product added successfully.\n");
+    }
+    fclose(fp);
+}
+
+void displayProducts(void)
+{
+    Product p;
+    int count = 0;
+    FILE *fp = fopen(FILE_NAME, "rb");
+
+    if (fp == NULL) {
+        printf("No records found.\n");
+        return;
+    }
+    printf("\n%-6s %-12s %10s %8s\n", "ID", "Name", "Price", "Stock");
+    printf("---------------------------------------\n");
+    while (fread(&p, sizeof(Product), 1, fp) == 1) {
+        printf("%-6d %-12s %10.2f %8d\n", p.id, p.name, p.price, p.stock);
+        count++;
+    }
+    fclose(fp);
+    printf("---------------------------------------\n");
+    printf("Total products: %d\n", count);
+}
+
+void searchProduct(void)
+{
+    Product p;
+    int id;
+    FILE *fp = fopen(FILE_NAME, "rb");
+
+    if (fp == NULL) {
+        printf("No records found.\n");
+        return;
+    }
+    id = (int)readNumber("Enter product ID to search: ");
+    if (findProduct(fp, id, &p))
+        printf("ID: %d  Name: %s  Price: %.2f  Stock: %d\n",
+               p.id, p.name, p.price, p.stock);
+    else
+        printf("Product with ID %d not found.\n", id);
+    fclose(fp);
+}
+
+void updateProduct(void)
+{
+    Product p;
+    int id, stock;
+    float price;
+    FILE *fp = fopen(FILE_NAME, "r+b");
+
+    if (fp == NULL) {
+        printf("No records found.\n");
+        return;
+    }
+    id = (int)readNumber("Enter product ID to update: ");
+    if (!findProduct(fp, id, &p)) {
+        printf("Product with ID %d not found.\n", id);
+    } else {
+        price = readNumber("Enter new price: ");
+        stock = (int)readNumber("Enter new stock: ");
+        if (price <= 0 || stock < 0) {
+            printf("Error: invalid price or stock.\n");
+        } else {
+            p.price = price;
+            p.stock = stock;
+            fseek(fp, -(long)sizeof(Product), SEEK_CUR);
+            fwrite(&p, sizeof(Product), 1, fp);
+            printf("Product updated successfully.\n");
+        }
+    }
+    fclose(fp);
+}
+
+void printBill(FILE *out, const BillItem items[], int n)
+{
+    int i;
+    float subtotal = 0, discount, gst;
+
+    fprintf(out, "\n----------------- BILL -----------------\n");
+    fprintf(out, "%-12s %5s %9s %10s\n", "Item", "Qty", "Price", "Amount");
+    for (i = 0; i < n; i++) {
+        fprintf(out, "%-12s %5d %9.2f %10.2f\n", items[i].name,
+                items[i].qty, items[i].price, items[i].amount);
+        subtotal += items[i].amount;
+    }
+    discount = subtotal >= 1000 ? 0.05f * subtotal : 0;
+    gst = 0.05f * (subtotal - discount);
+    fprintf(out, "----------------------------------------\n");
+    fprintf(out, "Subtotal      : %10.2f\n", subtotal);
+    fprintf(out, "Discount      : %10.2f\n", discount);
+    fprintf(out, "GST (5%%)      : %10.2f\n", gst);
+    fprintf(out, "Total payable : %10.2f\n", subtotal - discount + gst);
+    fprintf(out, "----------------------------------------\n");
+}
+
+void generateBill(void)
+{
+    Product p;
+    BillItem items[MAX_ITEMS];
+    int n = 0, id, qty;
+    FILE *bill;
+    FILE *fp = fopen(FILE_NAME, "r+b");
+
+    if (fp == NULL) {
+        printf("No records found.\n");
+        return;
+    }
+    while (n < MAX_ITEMS) {
+        id = (int)readNumber("Enter product ID (0 to finish): ");
+        if (id == 0)
+            break;
+        if (!findProduct(fp, id, &p)) {
+            printf("Product not found.\n");
+            continue;
+        }
+        qty = (int)readNumber("Enter quantity: ");
+        if (qty <= 0 || qty > p.stock) {
+            printf("Error: invalid quantity. Stock available: %d\n", p.stock);
+            continue;
+        }
+        p.stock -= qty;
+        fseek(fp, -(long)sizeof(Product), SEEK_CUR);
+        fwrite(&p, sizeof(Product), 1, fp);
+        fflush(fp);
+
+        snprintf(items[n].name, NAME_LEN, "%s", p.name);
+        items[n].qty = qty;
+        items[n].price = p.price;
+        items[n].amount = p.price * qty;
+        n++;
+    }
+    fclose(fp);
+
+    if (n == 0) {
+        printf("No items billed.\n");
+        return;
+    }
+    printBill(stdout, items, n);
+    bill = fopen(BILL_FILE, "a");
+    if (bill == NULL) {
+        printf("Error: cannot save the bill.\n");
+        return;
+    }
+    printBill(bill, items, n);
+    fclose(bill);
+}
+
+int main(void)
+{
+    int choice;
+
+    do {
+        printf("\n===== SUPERMARKET BILLING SYSTEM =====\n");
+        printf("1. Add product\n");
+        printf("2. Display all products\n");
+        printf("3. Search product\n");
+        printf("4. Update price / stock\n");
+        printf("5. Generate bill\n");
+        printf("6. Exit\n");
+        choice = (int)readNumber("Enter your choice: ");
+
+        switch (choice) {
+            case 1: addProduct();      break;
+            case 2: displayProducts(); break;
+            case 3: searchProduct();   break;
+            case 4: updateProduct();   break;
+            case 5: generateBill();    break;
+            case 6: printf("Thank you.\n"); break;
+            default: printf("Invalid choice. Try again.\n");
+        }
+    } while (choice != 6);
+
+    return 0;
+}
